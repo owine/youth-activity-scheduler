@@ -19,5 +19,5 @@ services:
       - ./data:/data
     restart: unless-stopped
     # No healthcheck: block here on purpose. This service serves HTTP, so it
-    # inherits the image's own `curl /healthz` HEALTHCHECK correctly. The old
+    # inherits the image's own /healthz HEALTHCHECK correctly. The old
     # yas-worker needed `disable: true` only because it ran no HTTP server.

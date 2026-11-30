@@ -24,7 +24,7 @@ services:
     volumes:
       - yas-data:/data
     restart: unless-stopped
-    # This container runs no HTTP server, so the image's curl /healthz probe
+    # This container runs no HTTP server, so the image's /healthz probe
     # would fail forever. Disable it rather than let it flap.
     healthcheck:
       disable: true
