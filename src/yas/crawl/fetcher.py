@@ -44,6 +44,10 @@ _BROWSER_HTTP_TIMEOUT = httpx.Timeout(_BROWSER_SESSION_TIMEOUT_MS / 1000 + 15)
 # the FetchError that says so.
 _NO_RETRY_BROWSER_CODES = {401, 403}
 _TOKEN_PARAM_RE = re.compile(r"(token=)[^&\s\"'<>]+")
+# Failures where the request never reached Browserless, so a retry cannot run
+# (and bill) a second render. A read-side error (ReadTimeout, a dropped
+# response) comes after Browserless may already have rendered the page.
+_RETRY_BROWSER_TRANSPORT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 # Configured endpoints may still be the websocket form a CDP client used; the
 # REST API lives on the same host and path over http(s).
 _HTTP_SCHEME_FOR = {"wss": "https", "ws": "http"}
@@ -57,8 +61,9 @@ def browserless_endpoint(settings: Settings) -> str | None:
     the fetcher redacts it from every error it raises.
 
     `YAS_BROWSERLESS_URL` is the account's base URL. A `wss://`/`ws://` value
-    (the CDP-era default) maps to `https://`/`http://`, and a browser path such
-    as `/chromium` stays as the route prefix (`/chromium/content`)."""
+    (the CDP-era default) maps to `https://`/`http://`, a browser path such as
+    `/chromium` stays as the route prefix (`/chromium/content`), and a URL that
+    already names the `/content` route is used as is."""
     if settings.browserless_token is None:
         return None
     token = settings.browserless_token.get_secret_value()
@@ -70,7 +75,9 @@ def browserless_endpoint(settings: Settings) -> str | None:
     # ours replace same-named ones rather than duplicating them.
     params = [(k, v) for k, v in parse_qsl(parts.query) if k not in {"token", "timeout"}]
     params += [("token", token), ("timeout", str(_BROWSER_SESSION_TIMEOUT_MS))]
-    path = parts.path.rstrip("/") + "/content"
+    path = parts.path.rstrip("/")
+    if not path.endswith("/content"):
+        path += "/content"
     return urlunsplit((scheme, parts.netloc, path, urlencode(params), parts.fragment))
 
 
@@ -196,7 +203,13 @@ class DefaultFetcher:
         return r.text, status, r.headers.get("x-response-url") or url, True
 
     async def _post_browser(self, endpoint: str, url: str, body: dict[str, Any]) -> httpx.Response:
-        """POST to /content, retrying transient refusals (429, 5xx, transport errors).
+        """POST to /content, retrying refusals that cost no render.
+
+        Retried: 429/502/503/504 (plan limit, gateway, capacity) and transport
+        errors from before the request was sent. Not retried: a 500 or 4xx (a
+        failed render or a bad request repeats, and each attempt spends plan
+        units), a read-side transport error (Browserless may already have
+        rendered and billed the page), and a 401/403 token rejection.
 
         Every failure here is Browserless's, not the site's: a plan-limit 429, a
         navigation timeout inside the remote browser, a dropped connection. Like
@@ -206,19 +219,33 @@ class DefaultFetcher:
         for attempt in range(len(_BACKOFFS_S) + 1):
             last = attempt == len(_BACKOFFS_S)
             try:
-                r = await self._http.post(endpoint, json=body, timeout=_BROWSER_HTTP_TIMEOUT)
+                # No redirects: the shared client follows them, and httpx
+                # re-issues a 301/302'd POST as a GET without the body.
+                r = await self._http.post(
+                    endpoint, json=body, timeout=_BROWSER_HTTP_TIMEOUT, follow_redirects=False
+                )
             except httpx.TransportError as exc:
-                if not last:
+                if isinstance(exc, _RETRY_BROWSER_TRANSPORT) and not last:
                     await asyncio.sleep(_BACKOFFS_S[attempt])
                     continue
                 message = _redact(f"{type(exc).__name__}: {exc}", endpoint)
                 raise FetchError(None, url, f"browser transport: {message}") from None
+            if r.is_redirect:
+                location = _redact(r.headers.get("location", ""), endpoint)
+                raise FetchError(
+                    None,
+                    url,
+                    f"browser: {r.status_code} redirect to {location or '?'}; "
+                    "set YAS_BROWSERLESS_URL to the final https:// base URL",
+                )
             if r.status_code < 400:
                 return r
             if r.status_code in _RETRY_CODES and not last:
                 await asyncio.sleep(_BACKOFFS_S[attempt])
                 continue
-            detail = _redact(r.text.strip()[:300], endpoint)
+            # Redact before truncating: a cut through the token would leave a
+            # fragment that neither the exact replace nor the token= regex finds.
+            detail = _redact(r.text.strip(), endpoint)[:300]
             if r.status_code in _NO_RETRY_BROWSER_CODES:
                 detail = (
                     f"Browserless rejected the token ({detail})" if detail else "rejected token"

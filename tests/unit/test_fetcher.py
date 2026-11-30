@@ -353,3 +353,74 @@ async def test_browser_fetch_with_malformed_site_status_header_is_taken_as_ok():
     finally:
         await fetcher.aclose()
     assert result.status_code == 200
+
+
+def test_browserless_endpoint_does_not_double_the_content_route():
+    assert _endpoint_for("https://browser.example/content") == _ENDPOINT
+    assert _endpoint_for("https://browser.example/chromium/content/") == (
+        f"https://browser.example/chromium/content?token={_TOKEN}&timeout=90000"
+    )
+
+
+@respx.mock
+async def test_browser_error_body_is_redacted_before_truncation():
+    # The token straddles the 300-character cut: truncating first would leave a
+    # partial token that neither the exact replace nor the token= regex matches.
+    prefix = '{"error":"invalid key","key":"'
+    body = prefix + "x" * (298 - len(prefix)) + _TOKEN + '"}'
+    assert body[:300].endswith("x" + _TOKEN[:2])  # truncating first leaves "...xke"
+    respx.post(_ENDPOINT).mock(return_value=Response(401, text=body))
+    fetcher = DefaultFetcher(browser_endpoint=_ENDPOINT)
+    try:
+        with pytest.raises(FetchError) as ei:
+            await _browser_fetch(fetcher)
+    finally:
+        await fetcher.aclose()
+    assert "x" + _TOKEN[:2] not in ei.value.cause
+
+
+@respx.mock
+async def test_browser_post_does_not_follow_redirects():
+    # httpx would re-issue a redirected POST as a body-less GET.
+    route = respx.post(_ENDPOINT).mock(
+        return_value=Response(301, headers={"Location": "https://elsewhere.example/content"})
+    )
+    other = respx.get(url__startswith="https://elsewhere.example").mock(return_value=Response(200))
+    fetcher = DefaultFetcher(browser_endpoint=_ENDPOINT)
+    try:
+        with pytest.raises(FetchError) as ei:
+            await _browser_fetch(fetcher)
+    finally:
+        await fetcher.aclose()
+    assert route.call_count == 1
+    assert other.call_count == 0
+    assert ei.value.status is None
+    assert "YAS_BROWSERLESS_URL" in ei.value.cause
+
+
+@respx.mock
+async def test_browser_read_timeout_is_not_retried(_fast_backoffs):
+    # The request reached Browserless, which may have rendered (and billed) it.
+    route = respx.post(_ENDPOINT).mock(side_effect=httpx.ReadTimeout("slow"))
+    fetcher = DefaultFetcher(browser_endpoint=_ENDPOINT)
+    try:
+        with pytest.raises(FetchError) as ei:
+            await _browser_fetch(fetcher)
+    finally:
+        await fetcher.aclose()
+    assert route.call_count == 1
+    assert ei.value.status is None
+
+
+@respx.mock
+async def test_browser_connect_timeout_is_retried(_fast_backoffs):
+    route = respx.post(_ENDPOINT).mock(
+        side_effect=[httpx.ConnectTimeout("slow"), Response(200, html="ok", headers=_RENDERED)]
+    )
+    fetcher = DefaultFetcher(browser_endpoint=_ENDPOINT)
+    try:
+        result = await _browser_fetch(fetcher)
+    finally:
+        await fetcher.aclose()
+    assert result.used_browser is True
+    assert route.call_count == 2

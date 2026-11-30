@@ -162,9 +162,11 @@ runs the stages:
    rendered: the **site's** status and post-redirect URL arrive in `X-Response-Code` /
    `X-Response-URL`, so a site 404 is a 200 from Browserless. Calls are capped fetcher-wide at
    `YAS_BROWSERLESS_MAX_CONCURRENCY` (the scheduler gathers a whole batch at once, and a
-   session past the plan's limit is refused, not queued); 429/5xx/transport errors retry, a
-   401/403 (bad token) does not, and every Browserless-side failure is a status-less
-   `FetchError`. Without a token those fetches fail. The endpoint carries the token in its
+   session past the plan's limit is refused, not queued). Only refusals that cost no render
+   retry: 429/502/503/504 and connect-phase transport errors. A 500, a read-side timeout
+   (Browserless may already have rendered and billed the page) and a 401/403 (bad token)
+   do not. The POST never follows redirects (httpx would resend it as a body-less GET), and
+   every Browserless-side failure is a status-less `FetchError`. Without a token those fetches fail. The endpoint carries the token in its
    query string, so `FetchError` text is redacted and unchained: it is stored on the page and
    shown in the UI. `robots.txt` is ignored unless `site.crawl_hints.respect_robots` is true.
 2. `change_detector.py` — `content_hash(normalize(html))`. Matching hash short-circuits the
