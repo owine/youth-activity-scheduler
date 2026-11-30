@@ -83,7 +83,15 @@ so each broken site becomes its own issue.
 
 ## Privacy
 
-- `send_default_pii=False` in Python; no tracing, profiling or session replay.
+- No tracing, profiling or session replay.
+- sentry-sdk 3 replaced `send_default_pii` with `data_collection`, which defaults to
+  collecting, and integrations auto-enable for installed packages. Every category the
+  app can produce is off: user info, cookies, request headers, URL query params, HTTP
+  bodies, GenAI prompts and responses (crawled pages), and SQL bind params (kid names,
+  the household address). Stack-frame locals are kept but run through the SDK's
+  denylist, which only replaces top-level names containing `password`, `token`,
+  `secret`, `key` and similar; a nested dict under a harmless name is sent whole.
+  `attach_stacktrace=False`, so `capture_message` events carry no stack or locals.
 - Browser SDK v11 replaced `sendDefaultPii` with `dataCollection`, which defaults to
   collecting. `userInfo`, `cookies`, `httpHeaders` and `urlQueryParams` are pinned to
   `false`; `userInfo: false` is what stops the ingest server inferring the visitor's IP.

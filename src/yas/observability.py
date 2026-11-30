@@ -46,7 +46,30 @@ def init_sentry(settings: Settings, *, transport: Transport | None = None) -> bo
         release=None if settings.git_sha == "unknown" else settings.git_sha,
         environment=settings.sentry_environment,
         traces_sample_rate=0,
-        send_default_pii=False,
+        # 3.0 replaced send_default_pii=False with data_collection, whose
+        # defaults collect: the auto-enabled Anthropic, SQLAlchemy, httpx and
+        # FastAPI integrations would attach prompts (crawled pages), SQL bind
+        # params (kid names, the household address) and request/response
+        # bodies (alert text). Every category this app can produce is off.
+        data_collection={
+            "user_info": False,
+            "cookies": {"mode": "off"},
+            "http_headers": {"request": {"mode": "off"}},
+            "url_query_params": {"mode": "off"},
+            "http_bodies": [],
+            "gen_ai": {"inputs": False, "outputs": False},
+            "mcp": {"inputs": False, "outputs": False},
+            "graphql": {"document": False, "variables": False},
+            "database_query_data": False,
+            "queues": False,
+            # 3.0 stopped scrubbing locals. Denylist mode restores 2.x's filter:
+            # top-level names containing password/token/secret/key/... only,
+            # so nested dicts under a harmless name still go out as-is.
+            "stack_frame_variables": {"mode": "denylist"},
+        },
+        # 3.0 default is True, which would send every capture_message with the
+        # whole call stack and its locals. Messages name their site already.
+        attach_stacktrace=False,
         # Default is "every URL": sentry-trace + baggage (which embeds the DSN
         # public key) would go to every site the crawler fetches.
         trace_propagation_targets=[],
@@ -56,7 +79,8 @@ def init_sentry(settings: Settings, *, transport: Transport | None = None) -> bo
             # so stdlib breadcrumbs are only third-party noise — httpx's INFO
             # line includes the full request URL. Third-party ERROR records
             # (uvicorn's "Exception in ASGI application", asyncio) still report.
-            LoggingIntegration(level=None, event_level=logging.ERROR),
+            # In 3.0 `level` is Sentry Logs; `breadcrumb_level` defaults to INFO.
+            LoggingIntegration(level=None, breadcrumb_level=None, event_level=logging.ERROR),
         ],
         transport=transport,
     )
