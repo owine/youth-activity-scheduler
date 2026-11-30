@@ -7,6 +7,7 @@ import logging
 import httpx
 import pytest
 import sentry_sdk
+from sqlalchemy import create_engine, text
 
 from tests.fakes.sentry import TEST_DSN, CapturingTransport, reset_sentry
 from yas.config import Settings
@@ -66,16 +67,64 @@ def test_tracing_profiling_and_pii_are_off(monkeypatch):
     init_sentry(_settings(monkeypatch, SENTRY_DSN=TEST_DSN), transport=CapturingTransport())
     options = sentry_sdk.get_client().options
     assert options["traces_sample_rate"] == 0
-    assert options["send_default_pii"] is False
-    assert options["profiles_sample_rate"] is None
-    assert options["profiles_sampler"] is None
+    # 3.0 dropped transaction profiling; continuous profiling replaced it.
+    assert options["profile_session_sample_rate"] is None
+    assert options["attach_stacktrace"] is False
+    # sentry-sdk 3 resolves data_collection with collecting defaults for any
+    # key left out; these are the ones no test below exercises end to end.
+    collected = options["data_collection"]
+    assert collected["user_info"] is False
+    assert collected["http_bodies"] == []
+    assert collected["gen_ai"] == {"inputs": False, "outputs": False}
+    assert collected["cookies"]["mode"] == "off"
+    assert collected["http_headers"]["request"]["mode"] == "off"
+    assert collected["url_query_params"]["mode"] == "off"
+
+
+def test_sql_bind_params_stay_out_of_breadcrumbs(monkeypatch):
+    """The auto-enabled SQLAlchemy integration records bind params (kid names, the
+    household address) on query breadcrumbs unless database_query_data is off."""
+    transport = CapturingTransport()
+    init_sentry(_settings(monkeypatch, SENTRY_DSN=TEST_DSN), transport=transport)
+    name = "-".join(["Elm", "Kid"])  # built at runtime so source context can't leak it
+
+    with create_engine("sqlite://").connect() as conn:
+        conn.execute(text("select :name"), {"name": name})
+    sentry_sdk.capture_message("after query")
+
+    [event] = transport.events
+    crumbs = repr(event.get("breadcrumbs"))
+    assert "select ?" in crumbs  # the breadcrumb exists; only its params are gone
+    assert name not in crumbs
+
+
+def test_sensitive_locals_are_filtered_but_others_kept(monkeypatch):
+    """3.0 stopped scrubbing stack-frame locals by default; channel tokens and
+    passwords live in locals on the delivery path."""
+    transport = CapturingTransport()
+    init_sentry(_settings(monkeypatch, SENTRY_DSN=TEST_DSN), transport=transport)
+
+    def deliver() -> None:
+        api_token = "-".join(["not", "sent"])
+        channel = "-".join(["is", "sent"])
+        raise RuntimeError(f"{len(api_token)} {len(channel)}")
+
+    try:
+        deliver()
+    except RuntimeError:
+        sentry_sdk.capture_exception()
+
+    [event] = transport.events
+    frame = event["exception"]["values"][0]["stacktrace"]["frames"][-1]
+    assert frame["vars"]["channel"] == "'is-sent'"
+    assert frame["vars"]["api_token"] == "'[Filtered]'"
 
 
 async def test_outgoing_requests_carry_no_trace_headers(monkeypatch):
     """API handlers fetch third-party sites (/discover, household geocode); none of
     them should get our GlitchTip key.
 
-    Inside a transaction, sentry-sdk's httpx integration attaches sentry-trace +
+    Inside a span, sentry-sdk's httpx integration attaches sentry-trace +
     baggage (which embeds the DSN public key) to every outgoing request by
     default. The FastAPI integration opens one per request even at
     traces_sample_rate=0 — unsampled, but still propagating.
@@ -87,7 +136,7 @@ async def test_outgoing_requests_carry_no_trace_headers(monkeypatch):
         seen.append(request.headers)
         return httpx.Response(200)
 
-    with sentry_sdk.start_transaction(name="GET /api/sites/{site_id}/discover"):
+    with sentry_sdk.start_span(name="GET /api/sites/{site_id}/discover"):
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             await client.get("https://some-youth-league.example/programs")
 

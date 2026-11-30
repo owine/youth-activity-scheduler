@@ -23,6 +23,11 @@ class CapturingTransport(Transport):
 
 
 def reset_sentry() -> None:
-    """Drop the active client so later tests run with Sentry uninitialised."""
+    """Drop the active client so later tests run with Sentry uninitialised.
+
+    Breadcrumbs live on the scope, not the client, so they'd otherwise leak into
+    the next test's events and fail its leak assertions for the wrong reason.
+    """
     sentry_sdk.get_client().close()
     sentry_sdk.get_global_scope().set_client(None)
+    sentry_sdk.get_isolation_scope().clear_breadcrumbs()
