@@ -1,5 +1,7 @@
 import asyncio
+import json
 
+import httpx
 import pytest
 import respx
 from httpx import Response
@@ -120,32 +122,54 @@ async def test_fetch_enforces_per_site_concurrency_of_1():
     assert order == ["start", "end", "start", "end"]
 
 
-# --- remote browser (Browserless) -------------------------------------------
+# --- remote browser (Browserless /content REST API) --------------------------
 
 _TOKEN = "kept"
-_ENDPOINT = f"wss://browser.example?token={_TOKEN}&timeout=90000"
+_ENDPOINT = f"https://browser.example/content?token={_TOKEN}&timeout=90000"
+_RENDERED = {"X-Response-Code": "200", "X-Response-URL": "https://example.com/final"}
+
+
+def _endpoint_for(browserless_url=None, token=_TOKEN):
+    from yas.config import Settings
+    from yas.crawl.fetcher import browserless_endpoint
+
+    kwargs = {} if browserless_url is None else {"browserless_url": browserless_url}
+    return browserless_endpoint(Settings(anthropic_api_key="x", browserless_token=token, **kwargs))
 
 
 def test_browserless_endpoint_none_without_token():
-    from yas.config import Settings
-    from yas.crawl.fetcher import browserless_endpoint
-
-    assert browserless_endpoint(Settings(anthropic_api_key="x", browserless_token=None)) is None
-    assert browserless_endpoint(Settings(anthropic_api_key="x", browserless_token="")) is None
+    assert _endpoint_for(token=None) is None
+    assert _endpoint_for(token="") is None
 
 
-def test_browserless_endpoint_carries_token_and_session_timeout():
-    from yas.config import Settings
-    from yas.crawl.fetcher import browserless_endpoint
-
-    url = browserless_endpoint(
-        Settings(
-            anthropic_api_key="x",
-            browserless_url="wss://browser.example/",
-            browserless_token=_TOKEN,
-        )
+def test_browserless_endpoint_default_is_the_cloud_content_api():
+    assert _endpoint_for() == (
+        f"https://production-sfo.browserless.io/content?token={_TOKEN}&timeout=90000"
     )
-    assert url == f"wss://browser.example?token={_TOKEN}&timeout=90000"
+
+
+def test_browserless_endpoint_targets_content_api():
+    assert _endpoint_for("https://browser.example/") == _ENDPOINT
+
+
+@pytest.mark.parametrize(
+    ("configured", "expected"),
+    [
+        # The old default and a self-hosted ws:// URL keep working unchanged.
+        ("wss://browser.example", _ENDPOINT),
+        ("ws://localhost:3000/", f"http://localhost:3000/content?token={_TOKEN}&timeout=90000"),
+    ],
+)
+def test_browserless_endpoint_maps_websocket_scheme(configured, expected):
+    assert _endpoint_for(configured) == expected
+
+
+def test_browserless_endpoint_keeps_path_and_query_params():
+    # A browser path such as /chromium prefixes the route; launch flags stay,
+    # and a stale token is replaced rather than duplicated.
+    assert _endpoint_for("wss://browser.example/chromium?stealth=true&token=stale") == (
+        f"https://browser.example/chromium/content?stealth=true&token={_TOKEN}&timeout=90000"
+    )
 
 
 async def test_browser_fetch_without_endpoint_fails_cleanly():
@@ -158,173 +182,245 @@ async def test_browser_fetch_without_endpoint_fails_cleanly():
         await fetcher.aclose()
 
 
-class _RefusingChromium:
-    async def connect_over_cdp(self, endpoint, **_kwargs):
-        # Mirrors Playwright's handshake error, which quotes the endpoint.
-        raise RuntimeError(f"WebSocket error: {endpoint} 401 Unauthorized")
+async def _browser_fetch(fetcher, url="https://example.com/p", site_id=1):
+    return await fetcher.fetch(_Page(url), _Site(id=site_id, needs_browser=True))
 
 
-class _FakePlaywright:
-    chromium = _RefusingChromium()
+@respx.mock
+async def test_browser_fetch_posts_page_to_content_api():
+    from yas.crawl.fetcher import _USER_AGENT
 
-    async def stop(self):
-        pass
-
-
-async def test_browser_connect_error_redacts_token():
-    fetcher = DefaultFetcher(browser_ws_url=_ENDPOINT)
-    fetcher._playwright = _FakePlaywright()
+    route = respx.post(_ENDPOINT).mock(
+        return_value=Response(200, html="<html>rendered</html>", headers=_RENDERED)
+    )
+    fetcher = DefaultFetcher(browser_endpoint=_ENDPOINT)
     try:
-        with pytest.raises(FetchError) as ei:
-            await fetcher.fetch(_Page("https://example.com/p"), _Site(id=1, needs_browser=True))
-        assert _TOKEN not in str(ei.value)
-        assert "401 Unauthorized" in ei.value.cause
-        assert "token=***" in ei.value.cause
-        # The chained cause would carry the raw URL into tracebacks and GlitchTip.
-        assert ei.value.__cause__ is None
-        assert ei.value.__suppress_context__ is True
+        result = await _browser_fetch(fetcher)
     finally:
         await fetcher.aclose()
 
+    assert result.used_browser is True
+    assert result.html == "<html>rendered</html>"
+    assert result.status_code == 200
+    assert result.url == "https://example.com/final"
+    assert json.loads(route.calls.last.request.content) == {
+        "url": "https://example.com/p",
+        "userAgent": {"userAgent": _USER_AGENT},
+        "gotoOptions": {"waitUntil": "networkidle0", "timeout": 30000},
+    }
 
-def test_browserless_endpoint_keeps_existing_query_params():
-    from yas.config import Settings
-    from yas.crawl.fetcher import browserless_endpoint
 
-    url = browserless_endpoint(
-        Settings(
-            anthropic_api_key="x",
-            browserless_url="wss://browser.example/chromium?stealth=true&token=stale",
-            browserless_token=_TOKEN,
-        )
+@respx.mock
+async def test_browser_fetch_without_site_headers_falls_back_to_request():
+    respx.post(_ENDPOINT).mock(return_value=Response(200, html="<p/>"))
+    fetcher = DefaultFetcher(browser_endpoint=_ENDPOINT)
+    try:
+        result = await _browser_fetch(fetcher)
+    finally:
+        await fetcher.aclose()
+    assert result.status_code == 200
+    assert result.url == "https://example.com/p"
+
+
+@respx.mock
+async def test_browser_fetch_site_error_carries_site_status():
+    # Browserless answers 200; the *site's* status rides in X-Response-Code.
+    route = respx.post(_ENDPOINT).mock(
+        return_value=Response(200, html="gone", headers={"X-Response-Code": "404"})
     )
-    assert url == f"wss://browser.example/chromium?stealth=true&token={_TOKEN}&timeout=90000"
+    fetcher = DefaultFetcher(browser_endpoint=_ENDPOINT)
+    try:
+        with pytest.raises(FetchError) as ei:
+            await _browser_fetch(fetcher)
+    finally:
+        await fetcher.aclose()
+    assert ei.value.status == 404
+    assert ei.value.cause == "browser http 404"
+    assert route.call_count == 1
 
 
-class _FakeResponse:
-    status = 200
+@respx.mock
+async def test_browser_fetch_retries_transient_refusal(_fast_backoffs):
+    route = respx.post(_ENDPOINT).mock(
+        side_effect=[Response(429), Response(503), Response(200, html="ok", headers=_RENDERED)]
+    )
+    fetcher = DefaultFetcher(browser_endpoint=_ENDPOINT)
+    try:
+        result = await _browser_fetch(fetcher)
+    finally:
+        await fetcher.aclose()
+    assert result.used_browser is True
+    assert route.call_count == 3
 
 
-class _FakeBrowserPage:
-    def __init__(self, browser):
-        self._browser = browser
-        self.url = "https://example.com/p"
-
-    async def goto(self, url, **_kwargs):
-        if self._browser.goto_error is not None:
-            raise self._browser.goto_error
-        await asyncio.sleep(0.01)  # hold the session long enough to overlap
-        return _FakeResponse()
-
-    async def wait_for_load_state(self, _state):
-        pass
-
-    async def content(self):
-        return "<html>ok</html>"
+@respx.mock
+async def test_browser_fetch_gives_up_on_persistent_refusal(_fast_backoffs):
+    route = respx.post(_ENDPOINT).mock(return_value=Response(429))
+    fetcher = DefaultFetcher(browser_endpoint=_ENDPOINT)
+    try:
+        with pytest.raises(FetchError) as ei:
+            await _browser_fetch(fetcher)
+    finally:
+        await fetcher.aclose()
+    # A Browserless refusal is not the site's status: back off, don't record 429.
+    assert ei.value.status is None
+    assert "429" in ei.value.cause
+    assert route.call_count == 4
 
 
-class _FakeContext:
-    def __init__(self, browser):
-        self._browser = browser
-
-    async def new_page(self):
-        return _FakeBrowserPage(self._browser)
-
-
-class _FakeBrowser:
-    def __init__(self, chromium, goto_error):
-        self._chromium = chromium
-        self.goto_error = goto_error
-        chromium.active += 1
-        chromium.peak = max(chromium.peak, chromium.active)
-
-    async def new_context(self, **_kwargs):
-        return _FakeContext(self)
-
-    async def close(self):
-        self._chromium.active -= 1
-        self._chromium.closed += 1
+@respx.mock
+async def test_browser_fetch_does_not_retry_rejected_token(_fast_backoffs):
+    route = respx.post(_ENDPOINT).mock(
+        return_value=Response(401, text=f"Unauthorized for {_ENDPOINT}")
+    )
+    fetcher = DefaultFetcher(browser_endpoint=_ENDPOINT)
+    try:
+        with pytest.raises(FetchError) as ei:
+            await _browser_fetch(fetcher)
+    finally:
+        await fetcher.aclose()
+    assert route.call_count == 1
+    assert ei.value.status is None
+    assert "401" in ei.value.cause
+    assert _TOKEN not in str(ei.value)
 
 
-class _ScriptedChromium:
-    """connect_over_cdp raises each queued error in turn, then connects."""
-
-    def __init__(self, connect_errors=(), goto_error=None):
-        self.connect_errors = list(connect_errors)
-        self.goto_error = goto_error
-        self.calls = self.active = self.peak = self.closed = 0
-
-    async def connect_over_cdp(self, endpoint, **_kwargs):
-        self.calls += 1
-        if self.connect_errors:
-            raise self.connect_errors.pop(0)
-        return _FakeBrowser(self, self.goto_error)
-
-
-def _scripted_fetcher(chromium, **kwargs):
-    fetcher = DefaultFetcher(browser_ws_url=_ENDPOINT, **kwargs)
-    fake = _FakePlaywright()
-    fake.chromium = chromium
-    fetcher._playwright = fake
-    return fetcher
+@respx.mock
+async def test_browser_session_error_becomes_redacted_fetch_error():
+    # e.g. a navigation timeout inside the remote browser, quoting the endpoint.
+    respx.post(_ENDPOINT).mock(
+        return_value=Response(400, text=f"TimeoutError: Navigation timeout ({_ENDPOINT})")
+    )
+    fetcher = DefaultFetcher(browser_endpoint=_ENDPOINT)
+    try:
+        with pytest.raises(FetchError) as ei:
+            await _browser_fetch(fetcher)
+    finally:
+        await fetcher.aclose()
+    assert ei.value.status is None
+    assert ei.value.cause.startswith("browser: 400 TimeoutError")
+    assert _TOKEN not in str(ei.value)
+    assert "token=***" in ei.value.cause
 
 
-async def test_browser_sessions_capped_across_sites():
-    chromium = _ScriptedChromium()
-    fetcher = _scripted_fetcher(chromium, browser_max_concurrency=1)
+@respx.mock
+async def test_browser_transport_error_redacts_token_and_drops_cause(_fast_backoffs):
+    respx.post(_ENDPOINT).mock(side_effect=httpx.ConnectError(f"refused: {_ENDPOINT}"))
+    fetcher = DefaultFetcher(browser_endpoint=_ENDPOINT)
+    try:
+        with pytest.raises(FetchError) as ei:
+            await _browser_fetch(fetcher)
+    finally:
+        await fetcher.aclose()
+    assert _TOKEN not in str(ei.value)
+    assert "token=***" in ei.value.cause
+    # The chained cause would carry the raw URL into tracebacks and GlitchTip.
+    assert ei.value.__cause__ is None
+    assert ei.value.__suppress_context__ is True
+
+
+@pytest.mark.parametrize("cap", [1, 2])
+@respx.mock
+async def test_browser_sessions_capped_across_sites(cap):
+    state = {"active": 0, "peak": 0}
+
+    async def handler(_request):
+        state["active"] += 1
+        state["peak"] = max(state["peak"], state["active"])
+        await asyncio.sleep(0.02)
+        state["active"] -= 1
+        return Response(200, html="<p/>", headers=_RENDERED)
+
+    route = respx.post(_ENDPOINT).mock(side_effect=handler)
+    fetcher = DefaultFetcher(browser_endpoint=_ENDPOINT, browser_max_concurrency=cap)
     try:
         # Different sites, so the per-site locks don't serialize them.
-        await asyncio.gather(
-            *(
-                fetcher.fetch(_Page("https://example.com/p"), _Site(id=i, needs_browser=True))
-                for i in range(3)
-            )
-        )
-        assert chromium.peak == 1
-        assert chromium.closed == 3
+        await asyncio.gather(*(_browser_fetch(fetcher, site_id=i) for i in range(4)))
     finally:
         await fetcher.aclose()
+    assert state["peak"] == cap
+    assert route.call_count == 4
 
 
-async def test_browser_connect_retries_transient_refusal(_fast_backoffs):
-    chromium = _ScriptedChromium(connect_errors=[RuntimeError("WebSocket error: 429 Too Many")] * 2)
-    fetcher = _scripted_fetcher(chromium)
-    try:
-        result = await fetcher.fetch(
-            _Page("https://example.com/p"), _Site(id=1, needs_browser=True)
-        )
-        assert result.used_browser is True
-        assert chromium.calls == 3
-    finally:
-        await fetcher.aclose()
-
-
-async def test_browser_connect_does_not_retry_rejected_token(_fast_backoffs):
-    chromium = _ScriptedChromium(
-        connect_errors=[RuntimeError(f"WebSocket error: {_ENDPOINT} 401 Unauthorized")] * 4
+@respx.mock
+async def test_browser_fetch_with_malformed_site_status_header_is_taken_as_ok():
+    respx.post(_ENDPOINT).mock(
+        return_value=Response(200, html="<p/>", headers={"X-Response-Code": "n/a"})
     )
-    fetcher = _scripted_fetcher(chromium)
+    fetcher = DefaultFetcher(browser_endpoint=_ENDPOINT)
     try:
-        with pytest.raises(FetchError):
-            await fetcher.fetch(_Page("https://example.com/p"), _Site(id=1, needs_browser=True))
-        assert chromium.calls == 1
+        result = await _browser_fetch(fetcher)
     finally:
         await fetcher.aclose()
+    assert result.status_code == 200
 
 
-async def test_browser_session_error_becomes_redacted_fetch_error():
-    from playwright.async_api import Error as PlaywrightError
-
-    chromium = _ScriptedChromium(
-        goto_error=PlaywrightError(f"Target closed: session {_ENDPOINT} ended")
+def test_browserless_endpoint_does_not_double_the_content_route():
+    assert _endpoint_for("https://browser.example/content") == _ENDPOINT
+    assert _endpoint_for("https://browser.example/chromium/content/") == (
+        f"https://browser.example/chromium/content?token={_TOKEN}&timeout=90000"
     )
-    fetcher = _scripted_fetcher(chromium)
+
+
+@respx.mock
+async def test_browser_error_body_is_redacted_before_truncation():
+    # The token straddles the 300-character cut: truncating first would leave a
+    # partial token that neither the exact replace nor the token= regex matches.
+    prefix = '{"error":"invalid key","key":"'
+    body = prefix + "x" * (298 - len(prefix)) + _TOKEN + '"}'
+    assert body[:300].endswith("x" + _TOKEN[:2])  # truncating first leaves "...xke"
+    respx.post(_ENDPOINT).mock(return_value=Response(401, text=body))
+    fetcher = DefaultFetcher(browser_endpoint=_ENDPOINT)
     try:
         with pytest.raises(FetchError) as ei:
-            await fetcher.fetch(_Page("https://example.com/p"), _Site(id=1, needs_browser=True))
-        assert ei.value.cause.startswith("browser: Target closed")
-        assert _TOKEN not in str(ei.value)
-        assert ei.value.__cause__ is None
-        assert chromium.closed == 1  # session still released
+            await _browser_fetch(fetcher)
     finally:
         await fetcher.aclose()
+    assert "x" + _TOKEN[:2] not in ei.value.cause
+
+
+@respx.mock
+async def test_browser_post_does_not_follow_redirects():
+    # httpx would re-issue a redirected POST as a body-less GET.
+    route = respx.post(_ENDPOINT).mock(
+        return_value=Response(301, headers={"Location": "https://elsewhere.example/content"})
+    )
+    other = respx.get(url__startswith="https://elsewhere.example").mock(return_value=Response(200))
+    fetcher = DefaultFetcher(browser_endpoint=_ENDPOINT)
+    try:
+        with pytest.raises(FetchError) as ei:
+            await _browser_fetch(fetcher)
+    finally:
+        await fetcher.aclose()
+    assert route.call_count == 1
+    assert other.call_count == 0
+    assert ei.value.status is None
+    assert "YAS_BROWSERLESS_URL" in ei.value.cause
+
+
+@respx.mock
+async def test_browser_read_timeout_is_not_retried(_fast_backoffs):
+    # The request reached Browserless, which may have rendered (and billed) it.
+    route = respx.post(_ENDPOINT).mock(side_effect=httpx.ReadTimeout("slow"))
+    fetcher = DefaultFetcher(browser_endpoint=_ENDPOINT)
+    try:
+        with pytest.raises(FetchError) as ei:
+            await _browser_fetch(fetcher)
+    finally:
+        await fetcher.aclose()
+    assert route.call_count == 1
+    assert ei.value.status is None
+
+
+@respx.mock
+async def test_browser_connect_timeout_is_retried(_fast_backoffs):
+    route = respx.post(_ENDPOINT).mock(
+        side_effect=[httpx.ConnectTimeout("slow"), Response(200, html="ok", headers=_RENDERED)]
+    )
+    fetcher = DefaultFetcher(browser_endpoint=_ENDPOINT)
+    try:
+        result = await _browser_fetch(fetcher)
+    finally:
+        await fetcher.aclose()
+    assert result.used_browser is True
+    assert route.call_count == 2

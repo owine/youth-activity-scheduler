@@ -74,7 +74,7 @@ async def run_worker(
     own_fetcher = fetcher is None
     own_geocoder = geocoder is None
     fetcher = fetcher or DefaultFetcher(
-        browser_ws_url=browserless_endpoint(settings),
+        browser_endpoint=browserless_endpoint(settings),
         browser_max_concurrency=settings.browserless_max_concurrency,
     )
     llm = llm or AnthropicClient(

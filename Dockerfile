@@ -70,11 +70,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # cache would serve the old builds until the base digest moves. Empty for
 # local builds.
 #
-# libatomic1 is for Playwright, not for us: from playwright 1.65 its bundled
-# Node driver links libatomic.so.1, which the slim image lacks. The image ships
-# no browser (needs_browser sites drive a remote Browserless Chromium over CDP),
-# but the Python client still starts that local driver to connect, so it is a
-# runtime dependency.
+# No browser and no browser client: needs_browser sites are rendered by a remote
+# Browserless Chromium through its REST /content API, over the same httpx client
+# as every other fetch. (libatomic1 used to be here for Playwright's bundled Node
+# driver; Playwright is gone.)
 #
 # No curl: the HEALTHCHECK below probes with the interpreter instead, and curl
 # was its only user. Its closure (libcurl, krb5, LDAP, libssh2, ...) was most of
@@ -88,7 +87,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # package names only up to there.
 ARG APT_CLOSURE=
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates libatomic1 sqlite3 \
+      ca-certificates sqlite3 \
     && rm -rf /var/lib/apt/lists/* \
     && rm -rf /usr/local/lib/python3.*/site-packages/pip /usr/local/lib/python3.*/site-packages/pip-*.dist-info \
       /usr/local/bin/pip /usr/local/bin/pip3*

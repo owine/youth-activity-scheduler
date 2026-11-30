@@ -48,7 +48,9 @@ class Settings(BaseSettings):
 
     # Remote browser for needs_browser sites. The image ships no Chromium, so
     # with no token those sites fail their fetch; httpx-only sites are unaffected.
-    browserless_url: str = "wss://production-sfo.browserless.io"
+    # The account's base URL: fetches POST to its REST /content route. A
+    # wss:// or ws:// value (the old CDP form) is mapped to https:// / http://.
+    browserless_url: str = "https://production-sfo.browserless.io"
     browserless_token: SecretStr | None = None
     # Concurrent remote sessions; match the plan's limit. Excess fetches wait.
     browserless_max_concurrency: int = Field(1, ge=1)
