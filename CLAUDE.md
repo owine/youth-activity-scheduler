@@ -154,17 +154,19 @@ fails the heartbeat and API writes with `database is locked` after the 5s busy t
 `crawl/scheduler.py` selects pages whose `next_check_at` has passed, then `crawl/pipeline.py`
 runs the stages:
 
-1. `fetcher.py` — httpx, or Playwright when `site.needs_browser`. The image ships **no
-   Chromium**: browser fetches drive a remote Browserless session over `connect_over_cdp`
-   (`YAS_BROWSERLESS_TOKEN`, `YAS_BROWSERLESS_URL`), one session per fetch since Browserless
-   ends sessions at the plan's maximum duration. Not native `connect()`, which only accepts
-   the Playwright versions Browserless runs. Sessions are capped fetcher-wide at
+1. `fetcher.py` — httpx, or a remote browser when `site.needs_browser`. The image ships
+   **no Chromium and no browser client**: a browser fetch is one httpx POST to Browserless's
+   REST `/content` API (`YAS_BROWSERLESS_TOKEN`, `YAS_BROWSERLESS_URL`, a base URL; a
+   `wss://` value is mapped to `https://`), which renders the page to `networkidle0` in a
+   fresh remote session and returns the HTML. Browserless's own status only says whether it
+   rendered: the **site's** status and post-redirect URL arrive in `X-Response-Code` /
+   `X-Response-URL`, so a site 404 is a 200 from Browserless. Calls are capped fetcher-wide at
    `YAS_BROWSERLESS_MAX_CONCURRENCY` (the scheduler gathers a whole batch at once, and a
-   session past the plan's limit is refused, not queued), connects retry transient refusals,
-   and Playwright errors become `FetchError`s. Without a token those fetches fail. The endpoint
-   carries the token in its query string, so `FetchError` text is redacted: it is stored on
-   the page and shown in the UI. `robots.txt` is ignored unless
-   `site.crawl_hints.respect_robots` is true.
+   session past the plan's limit is refused, not queued); 429/5xx/transport errors retry, a
+   401/403 (bad token) does not, and every Browserless-side failure is a status-less
+   `FetchError`. Without a token those fetches fail. The endpoint carries the token in its
+   query string, so `FetchError` text is redacted and unchained: it is stored on the page and
+   shown in the UI. `robots.txt` is ignored unless `site.crawl_hints.respect_robots` is true.
 2. `change_detector.py` — `content_hash(normalize(html))`. Matching hash short-circuits the
    whole run (no LLM spend).
 3. `extractor.py` — checks `extraction_cache` by content hash first; on miss calls the LLM

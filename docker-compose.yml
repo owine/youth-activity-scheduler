@@ -1,7 +1,7 @@
 # Single-container layout: api + worker in one process (`python -m yas all`).
 #
 # One interpreter, one SQLAlchemy engine and pool, and one shared set of
-# httpx / Playwright / Anthropic / Nominatim clients. A worker fault exits the
+# httpx / Anthropic / Nominatim clients. A worker fault exits the
 # process (see yas.__main__._supervise) and `restart: unless-stopped` brings it
 # back, which is what a per-container crash used to do.
 #

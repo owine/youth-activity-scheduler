@@ -56,7 +56,7 @@ async def _run_all(settings, engine) -> None:  # type: ignore[no-untyped-def]
     from yas.llm.client import AnthropicClient
 
     fetcher = DefaultFetcher(
-        browser_ws_url=browserless_endpoint(settings),
+        browser_endpoint=browserless_endpoint(settings),
         browser_max_concurrency=settings.browserless_max_concurrency,
     )
     llm = AnthropicClient(api_key=settings.anthropic_api_key, model=settings.llm_extraction_model)
