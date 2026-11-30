@@ -142,11 +142,15 @@ ENV YAS_GIT_SHA=$GIT_SHA
 # `restart: unless-stopped` reacting to the exit.
 #
 # The probe is the venv's interpreter rather than curl, so the image needs no
-# HTTP client of its own. Exec form, no shell: urlopen raises on a refused
+# HTTP client of its own. Exec form, no shell: open() raises on a refused
 # connection, a timeout, or any non-2xx (HTTPError), and an uncaught exception
 # exits 1, which is the code Docker reads as unhealthy (`curl -f` semantics).
 # Its own timeout stays under --timeout so a hang reports as a failed probe.
+# The empty ProxyHandler keeps the probe off any proxy: urllib honours
+# HTTP_PROXY (any case) and only skips it for hosts NO_PROXY names, so a proxied
+# deployment would otherwise route localhost through the proxy and report a
+# healthy server as down.
 HEALTHCHECK --interval=30s --timeout=3s --retries=3 --start-period=30s \
-  CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/healthz', timeout=2)"]
+  CMD ["python", "-c", "import urllib.request as u; u.build_opener(u.ProxyHandler({})).open('http://localhost:8080/healthz', timeout=2)"]
 
 CMD ["python", "-m", "yas", "all"]
