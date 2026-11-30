@@ -75,10 +75,23 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # no browser (needs_browser sites drive a remote Browserless Chromium over CDP),
 # but the Python client still starts that local driver to connect, so it is a
 # runtime dependency.
+#
+# No curl: the HEALTHCHECK below probes with the interpreter instead, and curl
+# was its only user. Its closure (libcurl, krb5, LDAP, libssh2, ...) was most of
+# this layer and a steady source of scanner findings.
+#
+# The base image's pip goes too. uv builds the venv and nothing runs pip, but
+# its vendored urllib3/setuptools/msgpack carry CVEs scanners report against
+# the image. Deleting it here doesn't shrink the pull, since the base layer
+# keeps the bytes; it takes that code off the filesystem the container runs.
+# The removal sits after the first `&&` because CI's APT_CLOSURE step reads
+# package names only up to there.
 ARG APT_CLOSURE=
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates curl libatomic1 sqlite3 \
-    && rm -rf /var/lib/apt/lists/*
+      ca-certificates libatomic1 sqlite3 \
+    && rm -rf /var/lib/apt/lists/* \
+    && rm -rf /usr/local/lib/python3.*/site-packages/pip /usr/local/lib/python3.*/site-packages/pip-*.dist-info \
+      /usr/local/bin/pip /usr/local/bin/pip3*
 
 WORKDIR /app
 
@@ -127,7 +140,17 @@ ENV YAS_GIT_SHA=$GIT_SHA
 # failed heartbeat exits at once. Docker's HEALTHCHECK only sets a status
 # label, it never restarts anything; recovery comes from
 # `restart: unless-stopped` reacting to the exit.
+#
+# The probe is the venv's interpreter rather than curl, so the image needs no
+# HTTP client of its own. Exec form, no shell: open() raises on a refused
+# connection, a timeout, or any non-2xx (HTTPError), and an uncaught exception
+# exits 1, which is the code Docker reads as unhealthy (`curl -f` semantics).
+# Its own timeout stays under --timeout so a hang reports as a failed probe.
+# The empty ProxyHandler keeps the probe off any proxy: urllib honours
+# HTTP_PROXY (any case) and only skips it for hosts NO_PROXY names, so a proxied
+# deployment would otherwise route localhost through the proxy and report a
+# healthy server as down.
 HEALTHCHECK --interval=30s --timeout=3s --retries=3 --start-period=30s \
-  CMD curl -fsS http://localhost:8080/healthz || exit 1
+  CMD ["python", "-c", "import urllib.request as u; u.build_opener(u.ProxyHandler({})).open('http://localhost:8080/healthz', timeout=2)"]
 
 CMD ["python", "-m", "yas", "all"]
