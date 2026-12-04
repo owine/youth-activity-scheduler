@@ -10,6 +10,15 @@
 allowBuilds:
   msw: true
 
+# Agent skills that dependencies ship (SKILL.md files pnpm would link into an
+# agent directory) are denied. Renovate automerges non-major bumps, so an
+# approved skill's instructions could change with no one reading them; and
+# current library docs are available on demand anyway. `false` records the
+# denial so `pnpm install` stops offering the package for approval.
+permissions:
+  '@tanstack/react-router':
+    skills: false
+
 # Supply-chain hardening.
 # Do NOT add minimumReleaseAge here — the release-age soak belongs to the shared
 # Renovate preset, and a second pnpm-side gate is adversarial rather than
