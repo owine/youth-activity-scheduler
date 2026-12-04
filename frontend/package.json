@@ -40,7 +40,7 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "1.65.2",
     "@sentry/vite-plugin": "11.21.0",
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/query-core": "5.108.4",
