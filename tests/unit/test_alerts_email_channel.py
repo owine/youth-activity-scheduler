@@ -94,7 +94,6 @@ async def test_smtp_transport_message_headers():
     assert "to@example.com" in captured.message["To"]
 
 
-@pytest.mark.asyncio
 async def test_smtp_transport_from_header_carries_display_name():
     """A from_name becomes the From display name; the envelope stays the bare address."""
     async with fake_smtp_server() as server:
@@ -375,7 +374,6 @@ async def test_forwardemail_transport_form_fields():
     assert "to=" in content
 
 
-@pytest.mark.asyncio
 async def test_forwardemail_transport_from_carries_display_name():
     with respx.mock:
         route = respx.post("https://api.forwardemail.net/v1/emails").mock(
@@ -598,7 +596,6 @@ async def test_email_channel_forwardemail_uses_settings_fallback():
     assert result.ok is True
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("extra", "expected"),
     [
@@ -606,6 +603,12 @@ async def test_email_channel_forwardemail_uses_settings_fallback():
         ({"from_name": ""}, "Youth Activity Scheduler <yas@example.com>"),
         ({"from_name": "Kid Alerts"}, "Kid Alerts <yas@example.com>"),
         ({"from_name": "O'Brien, Family"}, '"O\'Brien, Family" <yas@example.com>'),
+        # A line break would make EmailMessage raise mid-delivery; it is folded
+        # to a space, which also keeps it from injecting a header.
+        (
+            {"from_name": "Kid\r\nBcc: x@evil.example"},
+            '"Kid Bcc: x@evil.example" <yas@example.com>',
+        ),
     ],
 )
 async def test_email_channel_from_display_name(extra, expected):

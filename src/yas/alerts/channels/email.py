@@ -235,7 +235,9 @@ class EmailChannel:
     def __init__(self, config: dict[str, Any], settings: Settings) -> None:
         transport_name = config.get("transport")
         from_addr = str(config["from_addr"])
-        from_name = str(config.get("from_name") or "").strip() or DEFAULT_FROM_NAME
+        # Fold all whitespace, CR/LF included: a line break in a header value makes
+        # EmailMessage raise mid-delivery (and would otherwise inject a header).
+        from_name = " ".join(str(config.get("from_name") or "").split()) or DEFAULT_FROM_NAME
         to_addrs = [str(a) for a in config["to_addrs"]]
 
         if transport_name == "smtp":
