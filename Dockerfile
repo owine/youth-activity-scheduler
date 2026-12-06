@@ -8,7 +8,7 @@ WORKDIR /build
 # Corepack, so install it from npm rather than relying on the base image.
 # `enable pnpm` adds only the pnpm shim, leaving any yarn the image ships alone.
 # renovate: datasource=npm depName=corepack
-RUN npm install -g corepack@0.36.0 && corepack enable pnpm
+RUN npm install -g corepack@0.37.0 && corepack enable pnpm
 # Cache deps separately. --frozen-lockfile means the image can only ever install
 # the exact, already-reviewed versions in pnpm-lock.yaml; nothing is resolved
 # fresh at build time, so a compromised release can't slip into the image.
