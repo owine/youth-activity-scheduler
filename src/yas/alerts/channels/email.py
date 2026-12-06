@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from email.message import EmailMessage
+from email.utils import formataddr
 from typing import Any, ClassVar, Protocol
 
 import aiosmtplib
@@ -17,6 +18,11 @@ from yas.config import Settings
 
 _FORWARDEMAIL_API_URL = "https://api.forwardemail.net/v1/emails"
 
+# Display name for the From header when the saved config sets none. Applied at
+# send time rather than stored, so configs saved before `from_name` existed get
+# it too, and mail clients show a sender name instead of the bare address.
+DEFAULT_FROM_NAME = "Youth Activity Scheduler"
+
 # httpx defaults to 5s across the board, which is too tight for a third-party
 # mail API accepting a multipart digest body — a slowdown there burned all four
 # delivery retries and dropped a daily digest. Connect stays comparatively
@@ -26,13 +32,22 @@ _FORWARDEMAIL_TIMEOUT = httpx.Timeout(connect=10.0, read=30.0, write=30.0, pool=
 
 
 # ---------------------------------------------------------------------------
-# Shared builder
+# Shared builders
 # ---------------------------------------------------------------------------
+
+
+def _from_header(from_addr: str, from_name: str | None) -> str:
+    """`Name <addr>` when a name is given, else the bare address.
+
+    formataddr quotes names containing specials (a comma, a quote) and
+    RFC 2047-encodes non-ASCII ones, so any free-text name stays a valid header.
+    """
+    return formataddr((from_name, from_addr)) if from_name else from_addr
 
 
 def _build_email(
     subject: str,
-    from_addr: str,
+    from_header: str,
     to_addrs: list[str],
     text: str,
     html: str | None,
@@ -40,7 +55,7 @@ def _build_email(
     """Build a multipart/alternative EmailMessage (or plain-text if no html)."""
     msg = EmailMessage()
     msg["Subject"] = subject
-    msg["From"] = from_addr
+    msg["From"] = from_header
     msg["To"] = ", ".join(to_addrs)
     msg.set_content(text)
     if html is not None:
@@ -73,11 +88,12 @@ class _SMTPTransport:
         to_addrs: list[str],
         username: str | None = None,
         password: str | None = None,
+        from_name: str | None = None,
     ) -> None:
         self._host = host
         self._port = port
         self._use_tls = use_tls
-        self._from_addr = from_addr
+        self._from_header = _from_header(from_addr, from_name)
         self._to_addrs = to_addrs
         if username is not None and username == "":
             raise ValueError("smtp username must be non-empty if provided")
@@ -87,7 +103,7 @@ class _SMTPTransport:
     async def send(self, msg: NotifierMessage) -> SendResult:
         email = _build_email(
             subject=msg.subject,
-            from_addr=self._from_addr,
+            from_header=self._from_header,
             to_addrs=self._to_addrs,
             text=msg.body_plain,
             html=msg.body_html,
@@ -151,6 +167,7 @@ class _ForwardEmailTransport:
         api_token: str,
         from_addr: str,
         to_addrs: list[str],
+        from_name: str | None = None,
     ) -> None:
         if not api_token:
             raise ValueError(
@@ -158,13 +175,13 @@ class _ForwardEmailTransport:
                 "(form override or YAS_FORWARDEMAIL_API_TOKEN env var)"
             )
         self._token = api_token
-        self._from_addr = from_addr
+        self._from_header = _from_header(from_addr, from_name)
         self._to_addrs = to_addrs
         self._client = httpx.AsyncClient(timeout=_FORWARDEMAIL_TIMEOUT)
 
     async def send(self, msg: NotifierMessage) -> SendResult:
         data: dict[str, str] = {
-            "from": self._from_addr,
+            "from": self._from_header,
             "to": ", ".join(self._to_addrs),
             "subject": msg.subject,
             "text": msg.body_plain,
@@ -218,6 +235,7 @@ class EmailChannel:
     def __init__(self, config: dict[str, Any], settings: Settings) -> None:
         transport_name = config.get("transport")
         from_addr = str(config["from_addr"])
+        from_name = str(config.get("from_name") or "").strip() or DEFAULT_FROM_NAME
         to_addrs = [str(a) for a in config["to_addrs"]]
 
         if transport_name == "smtp":
@@ -229,6 +247,7 @@ class EmailChannel:
                 port=int(config["port"]),
                 use_tls=bool(config.get("use_tls", True)),
                 from_addr=from_addr,
+                from_name=from_name,
                 to_addrs=to_addrs,
                 username=str(config["username"]) if "username" in config else None,
                 password=password if password else None,
@@ -238,6 +257,7 @@ class EmailChannel:
             self._transport = _ForwardEmailTransport(
                 api_token=api_token,
                 from_addr=from_addr,
+                from_name=from_name,
                 to_addrs=to_addrs,
             )
         else:

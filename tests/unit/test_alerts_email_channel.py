@@ -95,6 +95,25 @@ async def test_smtp_transport_message_headers():
 
 
 @pytest.mark.asyncio
+async def test_smtp_transport_from_header_carries_display_name():
+    """A from_name becomes the From display name; the envelope stays the bare address."""
+    async with fake_smtp_server() as server:
+        transport = _SMTPTransport(
+            host=server.host,
+            port=server.port,
+            use_tls=False,
+            from_addr="from@example.com",
+            from_name="Youth Activity Scheduler",
+            to_addrs=["to@example.com"],
+        )
+        await transport.send(_msg())
+
+    captured = server.captured[0]
+    assert captured.from_addr == "from@example.com"
+    assert captured.message["From"] == "Youth Activity Scheduler <from@example.com>"
+
+
+@pytest.mark.asyncio
 async def test_smtp_transport_multipart_alternative():
     """Email has multipart/alternative with both plain and HTML parts."""
     async with fake_smtp_server() as server:
@@ -357,6 +376,24 @@ async def test_forwardemail_transport_form_fields():
 
 
 @pytest.mark.asyncio
+async def test_forwardemail_transport_from_carries_display_name():
+    with respx.mock:
+        route = respx.post("https://api.forwardemail.net/v1/emails").mock(
+            return_value=httpx.Response(200, json={"id": "x"})
+        )
+        transport = _ForwardEmailTransport(
+            api_token="tok",
+            from_addr="yas@example.com",
+            from_name="Youth Activity Scheduler",
+            to_addrs=["user@example.com"],
+        )
+        await transport.send(_msg())
+
+    form = dict(pair.split("=", 1) for pair in route.calls[0].request.content.decode().split("&"))
+    assert form["from"] == "Youth+Activity+Scheduler+%3Cyas%40example.com%3E"
+
+
+@pytest.mark.asyncio
 async def test_forwardemail_transport_http_200_detail():
     """detail is 'http 200' on success."""
     with respx.mock:
@@ -559,6 +596,36 @@ async def test_email_channel_forwardemail_uses_settings_fallback():
         await channel.aclose()
 
     assert result.ok is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("extra", "expected"),
+    [
+        ({}, "Youth Activity Scheduler <yas@example.com>"),
+        ({"from_name": ""}, "Youth Activity Scheduler <yas@example.com>"),
+        ({"from_name": "Kid Alerts"}, "Kid Alerts <yas@example.com>"),
+        ({"from_name": "O'Brien, Family"}, '"O\'Brien, Family" <yas@example.com>'),
+    ],
+)
+async def test_email_channel_from_display_name(extra, expected):
+    """from_name defaults to the app name, so saved configs gain one without a re-save."""
+    async with fake_smtp_server() as server:
+        config = {
+            "transport": "smtp",
+            "host": server.host,
+            "port": server.port,
+            "use_tls": False,
+            "from_addr": "yas@example.com",
+            "to_addrs": ["user@example.com"],
+            **extra,
+        }
+        channel = EmailChannel(config, _settings())
+        await channel.send(_msg())
+        await channel.aclose()
+
+    assert server.captured[0].message["From"] == expected
+    assert server.captured[0].from_addr == "yas@example.com"
 
 
 def test_email_channel_forwardemail_missing_token_raises():
