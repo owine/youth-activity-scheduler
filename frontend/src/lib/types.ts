@@ -289,6 +289,9 @@ export interface SmtpConfig {
    *  to the YAS_SMTP_PASSWORD env var. */
   password_value?: string;
   from_addr: string;
+  /** Sender display name. When unset/empty, the backend uses
+   *  "Youth Activity Scheduler". */
+  from_name?: string;
   to_addrs: string[];
 }
 
@@ -298,6 +301,9 @@ export interface ForwardEmailConfig {
    *  the YAS_FORWARDEMAIL_API_TOKEN env var. */
   api_token_value?: string;
   from_addr: string;
+  /** Sender display name. When unset/empty, the backend uses
+   *  "Youth Activity Scheduler". */
+  from_name?: string;
   to_addrs: string[];
 }
 

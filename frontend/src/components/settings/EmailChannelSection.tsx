@@ -21,6 +21,7 @@ const smtpSchema = z.object({
   password_value: z.string(),
   use_tls: z.boolean(),
   from_addr: z.string().email('Valid email required'),
+  from_name: z.string(),
   to_addrs: z.string().min(1, 'At least one recipient required'),
   api_token_value: z.string(),
 });
@@ -34,6 +35,7 @@ const forwardEmailSchema = z.object({
   use_tls: z.boolean(),
   api_token_value: z.string(),
   from_addr: z.string().email('Valid email required'),
+  from_name: z.string(),
   to_addrs: z.string().min(1, 'At least one recipient required'),
 });
 
@@ -63,6 +65,7 @@ export function EmailChannelSection() {
       password_value: '',
       use_tls: (saved?.use_tls as boolean | undefined) ?? true,
       from_addr: (saved?.from_addr as string | undefined) ?? '',
+      from_name: (saved?.from_name as string | undefined) ?? '',
       to_addrs: Array.isArray(saved?.to_addrs) ? (saved!.to_addrs as string[]).join(', ') : '',
       api_token_value: '',
     },
@@ -84,6 +87,7 @@ export function EmailChannelSection() {
             port: value.port,
             use_tls: value.use_tls,
             from_addr: value.from_addr,
+            ...(value.from_name.trim() ? { from_name: value.from_name.trim() } : {}),
             to_addrs,
             ...(value.username?.trim() ? { username: value.username.trim() } : {}),
             ...(value.password_value?.trim()
@@ -94,6 +98,7 @@ export function EmailChannelSection() {
           config = {
             transport: 'forwardemail',
             from_addr: value.from_addr,
+            ...(value.from_name.trim() ? { from_name: value.from_name.trim() } : {}),
             to_addrs,
             ...(value.api_token_value?.trim()
               ? { api_token_value: value.api_token_value.trim() }
@@ -275,7 +280,27 @@ export function EmailChannelSection() {
           )}
         </form.Subscribe>
 
-        {/* Shared from_addr and to_addrs fields */}
+        {/* Shared from_name, from_addr and to_addrs fields */}
+        <form.Field
+          name="from_name"
+          children={(field) => (
+            <div>
+              <label htmlFor="from_name" className="block text-sm font-medium">
+                From Name (optional)
+              </label>
+              <input
+                id="from_name"
+                type="text"
+                value={field.state.value}
+                onChange={(e) => field.handleChange(e.target.value)}
+                onBlur={field.handleBlur}
+                className="mt-1 block w-full rounded border border-input px-3 py-2"
+                placeholder="Youth Activity Scheduler"
+              />
+            </div>
+          )}
+        />
+
         <form.Field
           name="from_addr"
           children={(field) => (

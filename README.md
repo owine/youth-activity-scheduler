@@ -226,17 +226,18 @@ curl -sS -X PATCH localhost:8080/api/household -H 'content-type: application/jso
       "transport": "smtp",
       "host": "smtp.gmail.com",
       "port": 587,
-      "secure": true,
-      "user": "your-email@gmail.com",
-      "password": "your-app-password",
-      "from_address": "your-email@gmail.com"
+      "use_tls": true,
+      "username": "your-email@gmail.com",
+      "from_addr": "your-email@gmail.com",
+      "from_name": "Youth Activity Scheduler",
+      "to_addrs": ["you@example.com"]
     }
   }'
 ```
 
-Secrets like `password` are resolved from environment variables if set. For example,
-if `smtp_config_json` contains `"password": "$GMAIL_PASSWORD"`, the worker will
-substitute `$GMAIL_PASSWORD` from the environment at send time.
+The SMTP password comes from `"password_value"` in the config if set, else from the
+`YAS_SMTP_PASSWORD` environment variable. `from_name` is the sender display name shown by
+mail clients; it defaults to `Youth Activity Scheduler` when omitted.
 
 **Pushover:**
 ```bash

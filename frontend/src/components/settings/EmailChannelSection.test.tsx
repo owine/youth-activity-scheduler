@@ -103,6 +103,7 @@ describe('EmailChannelSection', () => {
       expect(config.from_addr).toBe('noreply@example.com');
       expect(config.to_addrs).toEqual(['admin@example.com', 'support@example.com']);
       expect(config.username).toBeUndefined(); // omitted when blank
+      expect(config.from_name).toBeUndefined(); // omitted when blank → backend default
     });
   });
 
@@ -124,6 +125,7 @@ describe('EmailChannelSection', () => {
 
     // Fill forwardemail form
     await user.type(screen.getByLabelText(/ForwardEmail API Token/i), 'secret-api-token');
+    await user.type(screen.getByLabelText(/From Name/i), '  Kid Alerts  ');
     await user.type(screen.getByLabelText(/From Address/i), 'noreply@forwardemail.example.com');
     await user.type(screen.getByLabelText(/To Addresses/i), 'admin@example.com');
 
@@ -135,6 +137,7 @@ describe('EmailChannelSection', () => {
       const config = (captured?.smtp_config_json as Record<string, unknown>) || {};
       expect(config.transport).toBe('forwardemail');
       expect(config.api_token_value).toBe('secret-api-token');
+      expect(config.from_name).toBe('Kid Alerts');
       expect(config.from_addr).toBe('noreply@forwardemail.example.com');
       expect(config.to_addrs).toEqual(['admin@example.com']);
     });
