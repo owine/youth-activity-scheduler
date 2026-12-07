@@ -1,0 +1,6 @@
+failure-threshold: warning
+ignored:
+  # apt packages are deliberately unpinned. Freshness comes from the
+  # APT_CLOSURE cache key computed in ci.yml (docker-build job), not version
+  # pins; see the comment above the RUN in Dockerfile.
+  - DL3008
