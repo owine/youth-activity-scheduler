@@ -3,6 +3,11 @@ on:
   push:
     branches: [main]
   pull_request:
+
+# Deny by default; each job asks for what it uses (CodeQL
+# actions/missing-workflow-permissions). ci-pass needs no token at all.
+permissions: {}
+
 jobs:
   # Detect which areas of the codebase changed so docker-build can skip
   # on PRs that don't touch image inputs (docs-only, spec-only, etc.).
@@ -10,6 +15,9 @@ jobs:
   # image gets multi-arch verification.
   changes:
     runs-on: ubuntu-26.04
+    permissions:
+      contents: read       # checkout
+      pull-requests: read  # paths-filter lists a PR's files via the REST API
     outputs:
       image: ${{ steps.filter.outputs.image }}
     steps:
@@ -39,6 +47,8 @@ jobs:
 
   check:
     runs-on: ubuntu-26.04
+    permissions:
+      contents: read
     env:
       YAS_ANTHROPIC_API_KEY: sk-test-nonop
       YAS_DATABASE_URL: sqlite+aiosqlite:///data/activities.db
@@ -79,6 +89,8 @@ jobs:
 
   frontend-check:
     runs-on: ubuntu-26.04
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: frontend
@@ -107,6 +119,8 @@ jobs:
 
   e2e:
     runs-on: ubuntu-26.04
+    permissions:
+      contents: read
     env:
       YAS_ANTHROPIC_API_KEY: sk-test-nonop
       YAS_DATABASE_URL: sqlite+aiosqlite:///data/activities.db
