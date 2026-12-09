@@ -42,6 +42,10 @@ jobs:
     env:
       YAS_ANTHROPIC_API_KEY: sk-test-nonop
       YAS_DATABASE_URL: sqlite+aiosqlite:///data/activities.db
+      # Mirrors the Dockerfile: uv uses the interpreter setup-python installs and
+      # never downloads its own, so a new CPython patch doesn't wait on a uv release.
+      UV_PYTHON_PREFERENCE: only-system
+      UV_PYTHON_DOWNLOADS: never
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Lint Dockerfile
@@ -53,8 +57,11 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           enable-cache: true
-      - name: Set up Python
-        run: uv python install 3.15
+      # .python-version, not pyproject.toml: requires-python is the >=3.14 floor,
+      # which setup-python would resolve to the newest Python, not the pinned one.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version-file: .python-version
       - name: Install deps
         run: uv sync --all-extras --dev
       - name: Lint
@@ -103,6 +110,10 @@ jobs:
     env:
       YAS_ANTHROPIC_API_KEY: sk-test-nonop
       YAS_DATABASE_URL: sqlite+aiosqlite:///data/activities.db
+      # Mirrors the Dockerfile: uv uses the interpreter setup-python installs and
+      # never downloads its own, so a new CPython patch doesn't wait on a uv release.
+      UV_PYTHON_PREFERENCE: only-system
+      UV_PYTHON_DOWNLOADS: never
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
@@ -113,8 +124,11 @@ jobs:
           working-directory: frontend
           cache: true
           require-lockfile: true
-      - name: Set up Python
-        run: uv python install 3.15
+      # .python-version, not pyproject.toml: requires-python is the >=3.14 floor,
+      # which setup-python would resolve to the newest Python, not the pinned one.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version-file: .python-version
       - name: Install backend deps
         run: uv sync --all-extras --dev
       - name: Build frontend
