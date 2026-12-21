@@ -122,3 +122,16 @@ async def test_channel_send_failure_surfaces_as_ok_false(client, monkeypatch):
     body = r.json()
     assert body["ok"] is False
     assert body["detail"] == "connection refused"
+
+
+@pytest.mark.asyncio
+async def test_incomplete_saved_config_surfaces_as_ok_false(client):
+    """A saved ntfy config without a topic is a config error the user can fix,
+    so it comes back as ok=false naming the field, not as a 500."""
+    c, engine = client
+    await _seed_household(engine, ntfy_config_json={"base_url": "https://ntfy.sh"})
+    r = await c.post("/api/notifiers/ntfy/test")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["ok"] is False
+    assert "topic" in body["detail"]

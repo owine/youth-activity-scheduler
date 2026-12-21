@@ -301,3 +301,19 @@ async def test_ntfy_trailing_slash_base_url_is_normalised():
 
     assert result.ok is True
     assert route.called
+
+
+# ---------------------------------------------------------------------------
+# Incomplete config
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("missing", ["base_url", "topic"])
+def test_missing_required_key_raises_value_error(missing: str) -> None:
+    """A stored config can lack a required key (PATCH accepts any dict). It must
+    raise ValueError, which build_notifiers turns into a dropped channel; a
+    KeyError escaped it and failed every delivery tick until the worker exited."""
+    cfg = _cfg()
+    del cfg[missing]
+    with pytest.raises(ValueError, match=missing):
+        NtfyChannel(cfg, _settings())

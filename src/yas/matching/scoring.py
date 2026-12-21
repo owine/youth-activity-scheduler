@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from datetime import date, datetime
+from datetime import date, datetime, time
 from typing import Any
 
 _W_AVAILABILITY = 0.4
@@ -82,13 +82,27 @@ def _availability_signal(kid: Any, offering: Any) -> float:
         if day.lower() not in offering_days:
             continue
         for slot in slots or []:
-            ws = slot.get("start")
-            we = slot.get("end")
-            if not (ws and we):
+            ws = _window_time(slot.get("start"))
+            we = _window_time(slot.get("end"))
+            if ws is None or we is None:
                 continue
-            if offering.time_start.isoformat() >= ws and offering.time_end.isoformat() <= we:
+            if offering.time_start >= ws and offering.time_end <= we:
                 return 1.0
     return 0.0
+
+
+def _window_time(value: Any) -> time | None:
+    """Parse an availability bound ("HH:MM" or "HH:MM:SS"); None if absent or malformed.
+
+    Bounds are compared as ``time`` objects, not strings: "17:00:00" <= "17:00" is
+    False as strings, so a class ending exactly when the window does scored 0.0.
+    """
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return time.fromisoformat(value)
+    except ValueError:
+        return None
 
 
 def _distance_signal(

@@ -666,3 +666,35 @@ def test_email_channel_capabilities():
     ch = EmailChannel(config, _settings())
     assert NotifierCapability.email in ch.capabilities
     assert ch.name == "email"
+
+
+@pytest.mark.parametrize(
+    ("transport", "drop", "override"),
+    [
+        pytest.param("smtp", "from_addr", {}, id="smtp-no-from"),
+        pytest.param("smtp", "to_addrs", {}, id="smtp-no-to"),
+        pytest.param("smtp", "host", {}, id="smtp-no-host"),
+        pytest.param("smtp", "port", {}, id="smtp-no-port"),
+        pytest.param("smtp", None, {"port": None}, id="smtp-null-port"),
+        pytest.param("smtp", None, {"to_addrs": None}, id="smtp-null-to"),
+        pytest.param("forwardemail", "from_addr", {}, id="fe-no-from"),
+        pytest.param("forwardemail", "to_addrs", {}, id="fe-no-to"),
+    ],
+)
+def test_email_channel_incomplete_config_raises_value_error(transport, drop, override):
+    """A stored config can lack a required field (PATCH accepts any dict). It must
+    raise ValueError, which build_notifiers turns into a dropped channel; a
+    KeyError or TypeError escaped it and failed every delivery tick."""
+    config = {
+        "transport": transport,
+        "host": "127.0.0.1",
+        "port": 25,
+        "from_addr": "yas@example.com",
+        "to_addrs": ["user@example.com"],
+        "api_token_value": "tok",
+        **override,
+    }
+    if drop is not None:
+        del config[drop]
+    with pytest.raises(ValueError, match="email config"):
+        EmailChannel(config, _settings())
