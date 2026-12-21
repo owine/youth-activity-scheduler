@@ -251,11 +251,20 @@ class EmailChannel:
         await self._transport.aclose()
 
 
+def _required_str(config: dict[str, Any], key: str) -> str:
+    """config[key] as text; a null or blank value counts as missing, since
+    str(None) would otherwise address mail to or from the literal "None"."""
+    value = config[key]
+    if value is None or value == "":
+        raise KeyError(key)
+    return str(value)
+
+
 def _transport_from_config(config: dict[str, Any], settings: Settings) -> _EmailTransport:
     """Build the transport a saved email config names. A malformed config raises
     KeyError or TypeError, which EmailChannel turns into ValueError."""
     transport_name = config.get("transport")
-    from_addr = str(config["from_addr"])
+    from_addr = _required_str(config, "from_addr")
     # Fold all whitespace, CR/LF included: a line break in a header value makes
     # EmailMessage raise mid-delivery (and would otherwise inject a header).
     from_name = " ".join(str(config.get("from_name") or "").split()) or DEFAULT_FROM_NAME
@@ -266,7 +275,7 @@ def _transport_from_config(config: dict[str, Any], settings: Settings) -> _Email
         # password is optional (some servers use IP-based auth).
         password = config.get("password_value") or settings.smtp_password
         return _SMTPTransport(
-            host=str(config["host"]),
+            host=_required_str(config, "host"),
             port=int(config["port"]),
             use_tls=bool(config.get("use_tls", True)),
             from_addr=from_addr,
