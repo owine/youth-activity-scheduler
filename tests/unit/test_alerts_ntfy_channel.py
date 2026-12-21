@@ -317,3 +317,12 @@ def test_missing_required_key_raises_value_error(missing: str) -> None:
     del cfg[missing]
     with pytest.raises(ValueError, match=missing):
         NtfyChannel(cfg, _settings())
+
+
+@pytest.mark.parametrize("field", ["base_url", "topic"])
+@pytest.mark.parametrize("value", [None, ""])
+def test_null_or_blank_required_key_raises_value_error(field: str, value: object) -> None:
+    """str(None) is "None", so a null field used to build a channel that posted to
+    a bogus URL on every send instead of being dropped at build time."""
+    with pytest.raises(ValueError, match=field):
+        NtfyChannel(_cfg(**{field: value}), _settings())

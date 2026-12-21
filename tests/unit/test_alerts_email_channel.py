@@ -677,6 +677,13 @@ def test_email_channel_capabilities():
         pytest.param("smtp", "port", {}, id="smtp-no-port"),
         pytest.param("smtp", None, {"port": None}, id="smtp-null-port"),
         pytest.param("smtp", None, {"to_addrs": None}, id="smtp-null-to"),
+        # str(None) is "None", so a null text field used to build a channel that
+        # then failed on every send.
+        pytest.param("smtp", None, {"from_addr": None}, id="smtp-null-from"),
+        pytest.param("smtp", None, {"from_addr": ""}, id="smtp-blank-from"),
+        pytest.param("smtp", None, {"host": None}, id="smtp-null-host"),
+        pytest.param("smtp", None, {"host": ""}, id="smtp-blank-host"),
+        pytest.param("forwardemail", None, {"from_addr": None}, id="fe-null-from"),
         pytest.param("forwardemail", "from_addr", {}, id="fe-no-from"),
         pytest.param("forwardemail", "to_addrs", {}, id="fe-no-to"),
     ],
