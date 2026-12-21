@@ -79,4 +79,4 @@ disallow_incomplete_defs = false
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-addopts = "-ra --cov=yas --cov-report=term-missing"
+addopts = "-ra --cov=yas --cov-branch --cov-report=term-missing --cov-fail-under=93"

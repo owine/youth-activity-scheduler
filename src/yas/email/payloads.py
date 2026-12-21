@@ -152,6 +152,9 @@ class TestSendPayload:
     "Send test" button in the settings UI surfaces the real look-and-feel.
     """
 
+    # Its "Test" prefix makes pytest try to collect it from test modules that import it.
+    __test__ = False
+
     channel: str
     now: datetime
 

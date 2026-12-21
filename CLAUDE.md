@@ -20,8 +20,8 @@ and mypy's `python_version = "3.14"` checks against it, so code must stay 3.14-c
 ```bash
 uv sync                        # install (dev deps included by default)
 uv run pytest                  # full suite (asyncio_mode=auto; no @pytest.mark.asyncio needed)
-uv run pytest tests/unit/test_gates.py::test_age_upper_bound_inclusive   # single test
-uv run pytest -k watchlist     # by keyword
+uv run pytest --no-cov tests/unit/test_gates.py::test_age_upper_bound_inclusive   # single test
+uv run pytest --no-cov -k watchlist     # by keyword
 uv run ruff check .            # lint (line-length 100, E/F/W/I/B/UP/SIM/RUF)
 uv run ruff format .           # format
 uv run mypy src                # typecheck — strict, src/yas only
@@ -29,8 +29,10 @@ uv run alembic upgrade head    # apply migrations manually
 uv run alembic revision -m "..."   # new migration (versions are named NNNN_slug.py)
 ```
 
-`pytest` addopts include `--cov=yas --cov-report=term-missing`, so single-test runs print a
-misleadingly low coverage table. That's expected, not a failure.
+`pytest` addopts measure branch coverage with a `--cov-fail-under` floor, so any partial
+run exits non-zero on coverage alone: pass `--no-cov` when running a subset. Raise the floor
+when total coverage rises (it sits 2 points under the total, so it catches a real drop
+without failing on noise).
 
 Tests read settings through `pydantic-settings`, which loads `.env`. `YAS_ANTHROPIC_API_KEY`
 must be set (CI uses `sk-test-nonop` — no real key is needed; LLM calls are faked).
