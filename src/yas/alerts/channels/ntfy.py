@@ -19,8 +19,15 @@ class NtfyChannel:
     capabilities: ClassVar[set[NotifierCapability]] = {NotifierCapability.push}
 
     def __init__(self, config: dict[str, Any], settings: Settings) -> None:
-        self._base_url = str(config["base_url"]).rstrip("/")
-        self._topic = str(config["topic"])
+        # The household PATCH stores any dict, so a required key can be absent.
+        # Raise ValueError (the "config unusable" contract callers catch), not
+        # KeyError, which escaped build_notifiers and failed every delivery tick.
+        try:
+            base_url, topic = config["base_url"], config["topic"]
+        except KeyError as exc:
+            raise ValueError(f"channel disabled: ntfy config missing {exc.args[0]!r}") from exc
+        self._base_url = str(base_url).rstrip("/")
+        self._topic = str(topic)
 
         # ntfy auth is optional. Resolution: form-stored value → conventional
         # env var → unauthenticated. Treat empty form value as "use env".

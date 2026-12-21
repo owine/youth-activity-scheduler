@@ -233,43 +233,57 @@ class EmailChannel:
     capabilities: ClassVar[set[NotifierCapability]] = {NotifierCapability.email}
 
     def __init__(self, config: dict[str, Any], settings: Settings) -> None:
-        transport_name = config.get("transport")
-        from_addr = str(config["from_addr"])
-        # Fold all whitespace, CR/LF included: a line break in a header value makes
-        # EmailMessage raise mid-delivery (and would otherwise inject a header).
-        from_name = " ".join(str(config.get("from_name") or "").split()) or DEFAULT_FROM_NAME
-        to_addrs = [str(a) for a in config["to_addrs"]]
-
-        if transport_name == "smtp":
-            # Resolution: form-stored value → conventional env var. SMTP
-            # password is optional (some servers use IP-based auth).
-            password = config.get("password_value") or settings.smtp_password
-            self._transport: _EmailTransport = _SMTPTransport(
-                host=str(config["host"]),
-                port=int(config["port"]),
-                use_tls=bool(config.get("use_tls", True)),
-                from_addr=from_addr,
-                from_name=from_name,
-                to_addrs=to_addrs,
-                username=str(config["username"]) if "username" in config else None,
-                password=password if password else None,
-            )
-        elif transport_name == "forwardemail":
-            api_token = config.get("api_token_value") or settings.forwardemail_api_token or ""
-            self._transport = _ForwardEmailTransport(
-                api_token=api_token,
-                from_addr=from_addr,
-                from_name=from_name,
-                to_addrs=to_addrs,
-            )
-        else:
-            raise ValueError(
-                f"EmailChannel: unknown transport {transport_name!r}; "
-                "expected 'smtp' or 'forwardemail'"
-            )
+        # The household PATCH stores any dict, so a required field can be absent
+        # or null. Raise ValueError (the "config unusable" contract callers
+        # catch), not KeyError/TypeError, which escaped build_notifiers and
+        # failed every delivery tick until the worker exited.
+        try:
+            self._transport = _transport_from_config(config, settings)
+        except KeyError as exc:
+            raise ValueError(f"channel disabled: email config missing {exc.args[0]!r}") from exc
+        except TypeError as exc:
+            raise ValueError(f"channel disabled: email config invalid: {exc}") from exc
 
     async def send(self, msg: NotifierMessage) -> SendResult:
         return await self._transport.send(msg)
 
     async def aclose(self) -> None:
         await self._transport.aclose()
+
+
+def _transport_from_config(config: dict[str, Any], settings: Settings) -> _EmailTransport:
+    """Build the transport a saved email config names. A malformed config raises
+    KeyError or TypeError, which EmailChannel turns into ValueError."""
+    transport_name = config.get("transport")
+    from_addr = str(config["from_addr"])
+    # Fold all whitespace, CR/LF included: a line break in a header value makes
+    # EmailMessage raise mid-delivery (and would otherwise inject a header).
+    from_name = " ".join(str(config.get("from_name") or "").split()) or DEFAULT_FROM_NAME
+    to_addrs = [str(a) for a in config["to_addrs"]]
+
+    if transport_name == "smtp":
+        # Resolution: form-stored value → conventional env var. SMTP
+        # password is optional (some servers use IP-based auth).
+        password = config.get("password_value") or settings.smtp_password
+        return _SMTPTransport(
+            host=str(config["host"]),
+            port=int(config["port"]),
+            use_tls=bool(config.get("use_tls", True)),
+            from_addr=from_addr,
+            from_name=from_name,
+            to_addrs=to_addrs,
+            username=str(config["username"]) if "username" in config else None,
+            password=password if password else None,
+        )
+    elif transport_name == "forwardemail":
+        api_token = config.get("api_token_value") or settings.forwardemail_api_token or ""
+        return _ForwardEmailTransport(
+            api_token=api_token,
+            from_addr=from_addr,
+            from_name=from_name,
+            to_addrs=to_addrs,
+        )
+    else:
+        raise ValueError(
+            f"EmailChannel: unknown transport {transport_name!r}; expected 'smtp' or 'forwardemail'"
+        )
