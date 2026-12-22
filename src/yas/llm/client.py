@@ -31,14 +31,17 @@ _PRICING_PER_MTOK: dict[str, tuple[float, float]] = {
     "claude-haiku-4-5": (1.00, 5.00),
     "claude-haiku-5-5": (0.10, 0.50),
     "claude-sonnet-4-6": (3.00, 15.00),
-    # Also covers claude-sonnet-5-5, which is priced the same.
+    # Also covers claude-sonnet-5-5 and claude-sonnet-5-6, which are priced the same.
     "claude-sonnet-5": (2.00, 10.00),
     "claude-opus-4-7": (5.00, 25.00),
     "claude-opus-4-8": (5.00, 25.00),
     "claude-opus-5": (5.00, 25.00),
     "claude-opus-5-5": (4.00, 20.00),
+    "claude-opus-5-6": (4.00, 20.00),
     "claude-fable-5": (10.00, 50.00),
+    "claude-fable-5-2": (8.00, 40.00),
     "claude-mythos-5-1": (10.00, 50.00),
+    "claude-mythos-5-2": (8.00, 40.00),
 }
 
 # Models with a second rate card for long prompts, as prefix -> (max prompt tokens
@@ -86,16 +89,20 @@ _NO_EFFORT_PREFIXES = (
 # everywhere else, sends them tool_choice auto at CALL_TOOL_EFFORT instead.
 _NO_FORCED_TOOL_PREFIXES = (
     "claude-sonnet-5-5",
+    "claude-sonnet-5-6",
     "claude-opus-5-5",
+    "claude-opus-5-6",
     "claude-fable-5-1",
+    "claude-fable-5-2",
     "claude-mythos-5-1",
+    "claude-mythos-5-2",
 )
 CALL_TOOL_EFFORT = "low"
 
 # Whenever a call can think, its max_tokens is raised to at least this, because
 # thinking spends from the same budget. The digest top-line asks for 256, which is
-# sized for an answer with no thinking. Opus 5.5 and Fable 5.1 can't turn thinking
-# off, and unused tokens aren't billed, so the floor costs nothing.
+# sized for an answer with no thinking. The Opus and Fable models listed above can't
+# turn thinking off, and unused tokens aren't billed, so the floor costs nothing.
 _THINKING_MAX_TOKENS_FLOOR = 2048
 
 
