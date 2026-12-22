@@ -259,7 +259,17 @@ async def test_call_tool_stays_forced_on_haiku_5_5():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "model", ["claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-1", "claude-mythos-5-1"]
+    "model",
+    [
+        "claude-sonnet-5-5",
+        "claude-sonnet-5-6",
+        "claude-opus-5-5",
+        "claude-opus-5-6",
+        "claude-fable-5-1",
+        "claude-fable-5-2",
+        "claude-mythos-5-1",
+        "claude-mythos-5-2",
+    ],
 )
 async def test_call_tool_uses_auto_where_forced_tool_choice_is_rejected(model):
     """These models 400 on a forced tool_choice. They get auto + low effort, and the
@@ -400,6 +410,12 @@ async def test_cost_is_priced_from_the_model_that_answered():
         ("claude-sonnet-5", 2.00 + 10.00),
         # Must not fall through to the shorter claude-opus-5 prefix ($5/$25).
         ("claude-opus-5-5", 4.00 + 20.00),
+        ("claude-opus-5-6", 4.00 + 20.00),
+        ("claude-sonnet-5-6", 2.00 + 10.00),
+        # Cheaper than Fable 5 and 5.1, whose shared prefix it also matches.
+        ("claude-fable-5-1", 10.00 + 50.00),
+        ("claude-fable-5-2", 8.00 + 40.00),
+        ("claude-mythos-5-2", 8.00 + 40.00),
     ],
 )
 async def test_cost_uses_the_published_rate_card(model: str, expected: float):
