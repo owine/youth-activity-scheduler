@@ -142,6 +142,38 @@ async def test_anthropic_client_raises_when_response_truncated_by_max_tokens():
         await client.extract_offerings(html="<p/>", url="u", site_name="s")
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "stop_reason", ["model_context_window_exceeded", "schema_enforcement_failed"]
+)
+async def test_unusable_stop_reasons_never_return_the_tool_input(stop_reason):
+    """Like max_tokens: the tool input may parse, but it is cut short or invalid."""
+    from yas.llm.client import ExtractionError, ToolCallError
+
+    class _StoppedMessages(_FakeAnthropicMessages):
+        async def create(self, **kwargs):
+            msg = await super().create(**kwargs)
+            msg.stop_reason = stop_reason
+            return msg
+
+    tool_input = {"offerings": [{"name": "Session 1", "program_type": "soccer"}]}
+    fake = _FakeAnthropicClient(messages=_StoppedMessages(tool_input))
+    client = AnthropicClient(api_key="sk-test", sdk_client=fake)
+
+    with pytest.raises(ExtractionError, match=stop_reason) as info:
+        await client.extract_offerings(html="<p/>", url="u", site_name="s")
+    assert info.value.cost_usd == pytest.approx(0.002)
+
+    with pytest.raises(ToolCallError, match=stop_reason):
+        await client.call_tool(
+            system="s",
+            user="u",
+            tool_name="report_offerings",
+            tool_description="d",
+            input_schema={"type": "object"},
+        )
+
+
 class _RefusedMessages(_FakeAnthropicMessages):
     """A refusal can land mid-generation, so give it a partial, schema-valid tool input."""
 
