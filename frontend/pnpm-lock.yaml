@@ -3057,8 +3057,8 @@ packages:
     resolution: {integrity: sha512-CqbIVfk/7GL3ITwZI55lcPbpQbjHZ2DD5cUj4iH7E9YsCfHNJV1mx7yNp86Z84w5IpmkZZS/2s5vPOWmVWSdQg==}
     engines: {node: '>=10'}
 
-  seroval@1.9.5:
-    resolution: {integrity: sha512-oNr6ehlrUNc3AaxwYEiqWxolMnAXj4GZmQ6IlNrgfUmkMzJ6Bg2+RWcIPIfldhpYVOwkI61TJBujemAPfMsc7A==}
+  seroval@1.9.6:
+    resolution: {integrity: sha512-sB5G7jhKffvevGY3+6uljNunyWXi+dYDuDFlYt6/s2To1NQzotXo/8WG3qI42EkE8C7qyQf2gSjtZo+ryBx/rQ==}
     engines: {node: '>=20'}
 
   set-cookie-parser@3.2.3:
@@ -4894,8 +4894,8 @@ snapshots:
     dependencies:
       '@tanstack/history': 1.162.5
       cookie-es: 3.1.1
-      seroval: 1.9.5
-      seroval-plugins: 1.9.1(seroval@1.9.5)
+      seroval: 1.9.6
+      seroval-plugins: 1.9.1(seroval@1.9.6)
 
   '@tanstack/router-devtools-core@1.168.5(@tanstack/router-core@1.172.0)(csstype@3.2.4)':
     dependencies:
@@ -6107,13 +6107,13 @@ snapshots:
     dependencies:
       seroval: 1.6.12
 
-  seroval-plugins@1.9.1(seroval@1.9.5):
+  seroval-plugins@1.9.1(seroval@1.9.6):
     dependencies:
-      seroval: 1.9.5
+      seroval: 1.9.6
 
   seroval@1.6.12: {}
 
-  seroval@1.9.5: {}
+  seroval@1.9.6: {}
 
   set-cookie-parser@3.2.3: {}
 
