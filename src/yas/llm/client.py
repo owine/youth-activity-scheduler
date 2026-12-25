@@ -105,6 +105,12 @@ CALL_TOOL_EFFORT = "low"
 # turn thinking off, and unused tokens aren't billed, so the floor costs nothing.
 _THINKING_MAX_TOKENS_FLOOR = 2048
 
+# Other stop reasons whose tool input must be discarded even if it parses, for the
+# same reason as max_tokens (see _call_messages). The first cuts the reply short when
+# prompt plus output fill the context window. The second needs a strict tool or an
+# output format, which this client doesn't send today.
+_UNUSABLE_STOP_REASONS = frozenset({"model_context_window_exceeded", "schema_enforcement_failed"})
+
 
 @dataclass(frozen=True)
 class ExtractionResult:
@@ -275,6 +281,12 @@ class AnthropicClient:
                     f"response truncated at max_tokens={max_tokens} "
                     f"(stop_reason=max_tokens); result is incomplete"
                 ),
+                cost_usd=cost,
+            )
+        if stop_reason in _UNUSABLE_STOP_REASONS:
+            raise _ToolUseFailure(
+                raw=_dump_msg(msg),
+                detail=f"response is incomplete or invalid (stop_reason={stop_reason})",
                 cost_usd=cost,
             )
         tool_input = _find_tool_input(msg, tool_name)
