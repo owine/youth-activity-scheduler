@@ -18,6 +18,8 @@ allowBuilds:
 permissions:
   '@tanstack/react-router':
     skills: false
+  '@tanstack/router-plugin':
+    skills: false
 
 # Supply-chain hardening.
 # Do NOT add minimumReleaseAge here — the release-age soak belongs to the shared
