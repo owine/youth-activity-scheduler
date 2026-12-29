@@ -46,7 +46,7 @@
     "@tanstack/query-core": "5.108.9",
     "@tanstack/react-query-devtools": "5.108.9",
     "@tanstack/router-devtools": "1.167.5",
-    "@tanstack/router-vite-plugin": "1.167.51",
+    "@tanstack/router-plugin": "1.170.1",
     "@testing-library/dom": "10.4.2",
     "@testing-library/jest-dom": "8.0.0",
     "@testing-library/react": "16.3.3",

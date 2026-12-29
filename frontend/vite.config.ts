@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite';
-import { TanStackRouterVite } from '@tanstack/router-vite-plugin';
+import { tanstackRouter } from '@tanstack/router-plugin/vite';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { sentryVitePlugin } from '@sentry/vite-plugin';
@@ -19,7 +19,7 @@ process.env.SENTRY_CLI_NO_TELEMETRY ??= '1';
 
 export default defineConfig({
   plugins: [
-    TanStackRouterVite(),
+    tanstackRouter(),
     tailwindcss(),
     react(),
     // Must come after the other plugins so it sees final chunks.
