@@ -1,12 +1,12 @@
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.8
+    rev: 580f4ecf88124e8226fb96231fe92f115d14b339  # frozen: v0.17.8
     hooks:
       - id: ruff
         args: [--fix]
       - id: ruff-format
   - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v2.5.0
+    rev: 43728187883193f21b390f1d150b9e4c032f167a  # frozen: v2.5.0
     hooks:
       - id: mypy
         args: [--config-file=pyproject.toml]
@@ -17,7 +17,7 @@ repos:
           - fastapi
           - structlog
   - repo: https://github.com/gitguardian/ggshield
-    rev: v1.57.0
+    rev: aa9a0c3487fd1dc4f883543bddc4da1bc064ac2b  # frozen: v1.57.0
     hooks:
       - id: ggshield
         language_version: python3
